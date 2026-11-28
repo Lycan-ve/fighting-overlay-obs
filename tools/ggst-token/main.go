@@ -27,7 +27,7 @@ const (
 	ggstIdentity  = "ggst-game.guiltygear.com"
 	baseURL       = "https://ggst-game.guiltygear.com"
 	pathLogin     = "/api/user/login"
-	apiVersion    = "0.4.8"
+	apiVersion    = "0.4.9"
 	clientVersion = "1"
 	userAgent     = "GGST/Steam"
 	contentType   = "application/x-www-form-urlencoded"
@@ -130,6 +130,34 @@ func toString(v any) (string, bool) {
 		return string(t), true
 	}
 	return "", false
+}
+
+func toInt(v any) (int64, bool) {
+	switch t := v.(type) {
+	case int8:
+		return int64(t), true
+	case int16:
+		return int64(t), true
+	case int32:
+		return int64(t), true
+	case int64:
+		return t, true
+	case int:
+		return int64(t), true
+	case uint8:
+		return int64(t), true
+	case uint16:
+		return int64(t), true
+	case uint32:
+		return int64(t), true
+	case uint64:
+		return int64(t), true
+	case float32:
+		return int64(t), true
+	case float64:
+		return int64(t), true
+	}
+	return 0, false
 }
 
 // dump imprime cualquier valor msgpack de forma legible, anotando tipos.
@@ -324,6 +352,18 @@ func main() {
 		if info, ok := extractLogin(topArr); ok && info.PlayerID != "" {
 			printResult(info)
 			return
+		}
+		// Cuerpo reducido a un codigo: el servidor rechazo el login.
+		if body, ok := topArr[1].([]any); ok && len(body) == 1 {
+			if code, ok := toInt(body[0]); ok {
+				fmt.Printf("El servidor rechazo el login con el codigo %d (sin datos de jugador).\n", code)
+				fmt.Println("El header trae token, pero sin Player ID el panel no puede usarlo.")
+				fmt.Println("Este helper ya envia API 0.4.9. Si el codigo persiste:")
+				fmt.Println("  - comprueba que Steam este en linea (no modo sin conexion),")
+				fmt.Println("  - abre GGST una vez hasta la pantalla de titulo por si hay actualizacion,")
+				fmt.Println("  - reintenta: a veces el backend de Steam tarda en validar el ticket.")
+				os.Exit(1)
+			}
 		}
 		// Distinguir rechazo del ticket frente a cambio de formato.
 		if header, ok := topArr[0].([]any); ok && len(header) > 0 {
