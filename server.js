@@ -44,6 +44,20 @@ const ROSTERS = {
   ])
 };
 
+// Codigos de personaje de 3 letras que usa el API de MK11 (match_completed).
+// Los que no estan aqui se registran con su codigo tal cual.
+const MK11_CHAR_CODES = {
+  JOK: 'Joker', SCO: 'Scorpion', LIU: 'Liu Kang', KUN: 'Kung Lao',
+  SUB: 'Sub-Zero', RAI: 'Raiden', SON: 'Sonya', JOH: 'Johnny Cage',
+  CAS: 'Cassie Cage', JAX: 'Jax', JAC: 'Jacqui Briggs', BAR: 'Baraka',
+  JAD: 'Jade', KIT: 'Kitana', MIL: 'Mileena', SKA: 'Skarlet',
+  DVO: "D'Vorah", KOT: 'Kotal Kahn', GER: 'Geras', KOL: 'Kollector',
+  NOB: 'Noob Saibot', CET: 'Cetrion', SHA: 'Shao Kahn', FRO: 'Frost',
+  ERR: 'Erron Black', SIN: 'Sindel', TER: 'Terminator', SPA: 'Spawn',
+  FUJ: 'Fujin', SHE: 'Sheeva', ROB: 'RoboCop', RAM: 'Rambo',
+  KAB: 'Kabal', KAN: 'Kano'
+};
+
 const HISTORY_LIMIT = 60;
 
 function defaultProfile(mains) {
@@ -74,6 +88,7 @@ function defaultState() {
     sessionResetMode: 'manual',
     sessionIdleMinutes: 30,
     ggstApi: { enabled: false, token: '', playerId: '', baselined: false, lastStatus: '', seenKeys: [] },
+    mk11Transactions: [],
     profiles: {
       '2xko': defaultProfile(['Ekko', 'Warwick']),
       'ggst': defaultProfile([]),
@@ -226,6 +241,9 @@ function sanitizeState(input) {
   next.sessionResetMode = ['manual', 'daily', 'idle'].includes(input.sessionResetMode) ? input.sessionResetMode : (state.sessionResetMode || 'manual');
   next.sessionIdleMinutes = Number.isFinite(Number(input.sessionIdleMinutes)) ? Math.min(720, Math.max(1, Math.round(Number(input.sessionIdleMinutes)))) : (state.sessionIdleMinutes || 30);
   next.ggstApi = sanitizeGgstApi(input.ggstApi, state.ggstApi);
+  next.mk11Transactions = Array.isArray(input.mk11Transactions)
+    ? input.mk11Transactions.filter((key) => typeof key === 'string').slice(-200)
+    : (state.mk11Transactions || []);
 
   for (const game of Object.keys(GAME_LABELS)) {
     const oldProfile = state.profiles[game] || next.profiles[game];
@@ -738,6 +756,29 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (req.method === 'POST' && pathname === '/api/mk11-match') {
+    try {
+      const input = await readJson(req);
+      if (!['win', 'loss'].includes(input.result)) {
+        return sendJson(res, 400, { ok: false, error: 'El resultado debe ser win o loss.' });
+      }
+      const raw = typeof input.character === 'string' ? input.character.trim() : '';
+      const character = raw && MK11_CHAR_CODES[raw.toUpperCase()] ? MK11_CHAR_CODES[raw.toUpperCase()] : raw.slice(0, 24);
+      const transaction = typeof input.transaction === 'string' ? input.transaction.trim().slice(0, 64) : '';
+      if (transaction && Array.isArray(state.mk11Transactions) && state.mk11Transactions.includes(transaction)) {
+        return sendJson(res, 200, { ok: true, duplicate: true, state });
+      }
+      recordMatch('mk11', input.result, character ? [character] : [], [], 'auto');
+      if (transaction) {
+        state.mk11Transactions = [...(state.mk11Transactions || []), transaction].slice(-200);
+        saveState();
+      }
+      return sendJson(res, 200, { ok: true, state });
+    } catch (error) {
+      return sendJson(res, 400, { ok: false, error: error.message });
+    }
+  }
+
   if (req.method === 'OPTIONS') {
     res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' });
     return res.end();
@@ -754,7 +795,7 @@ if (state.ggstApi && state.ggstApi.enabled) pollGgstReplays().catch(() => {});
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log('');
-  console.log('Overlay de juegos de pelea v0.11.1 lista:');
+  console.log('Overlay de juegos de pelea v0.12.0 lista:');
   console.log('  Panel de control: http://127.0.0.1:' + PORT + '/dashboard');
   console.log('  Overlay para OBS: http://127.0.0.1:' + PORT + '/overlay');
   const interfaces = os.networkInterfaces();

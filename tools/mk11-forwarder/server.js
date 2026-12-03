@@ -294,6 +294,145 @@ function handleApi(req, res, pathname) {
   return sendJson(res, 404, { ok: false, error: 'Endpoint no encontrado. Usa GET /api/mk11-session o POST /api/mk11-reset.' });
 }
 
+
+// =====================================================================
+// Parser heuristico de match_completed (formato x-ag-binary de WB).
+// No hace falta decodificar el arbol completo: el binario guarda las
+// claves como texto plano, asi que basta con buscarlas.
+//   - Resultado: operaciones sobre TOTAL_WINS o TOTAL_LOSSES.
+//   - Personaje: CHARACTERS_USED_1V1_RANKED.JOK (codigo de 3 letras).
+//   - Modo: el GM_..._ON_... que no es clave de MODE_PLAY_TIME.
+// =====================================================================
+const MK11_CHAR_CODES = {
+  JOK: 'Joker', SCO: 'Scorpion', LIU: 'Liu Kang', KUN: 'Kung Lao',
+  SUB: 'Sub-Zero', RAI: 'Raiden', SON: 'Sonya', JOH: 'Johnny Cage',
+  CAS: 'Cassie Cage', JAX: 'Jax', JAC: 'Jacqui Briggs', BAR: 'Baraka',
+  JAD: 'Jade', KIT: 'Kitana', MIL: 'Mileena', SKA: 'Skarlet',
+  DVO: "D'Vorah", KOT: 'Kotal Kahn', GER: 'Geras', KOL: 'Kollector',
+  NOB: 'Noob Saibot', CET: 'Cetrion', SHA: 'Shao Kahn', FRO: 'Frost',
+  ERR: 'Erron Black', SIN: 'Sindel', TER: 'Terminator', SPA: 'Spawn',
+  FUJ: 'Fujin', SHE: 'Sheeva', ROB: 'RoboCop', RAM: 'Rambo',
+  KAB: 'Kabal', KAN: 'Kano'
+};
+
+const PROCESSED_FILE = path.join(__dirname, 'processed.json');
+const PENDING_FILE = path.join(__dirname, 'pending.json');
+let processedTransactions = [];
+try { const parsed = JSON.parse(fs.readFileSync(PROCESSED_FILE, 'utf8')); if (Array.isArray(parsed)) processedTransactions = parsed; } catch (e) {}
+let pendingMatches = [];
+try { const parsed = JSON.parse(fs.readFileSync(PENDING_FILE, 'utf8')); if (Array.isArray(parsed)) pendingMatches = parsed; } catch (e) {}
+
+function saveProcessed() {
+  fs.writeFileSync(PROCESSED_FILE, JSON.stringify(processedTransactions.slice(-500)), 'utf8');
+}
+function savePending() {
+  fs.writeFileSync(PENDING_FILE, JSON.stringify(pendingMatches.slice(-50)), 'utf8');
+}
+
+function extractCharacter(text) {
+  for (const key of ['CHARACTERS_USED_1V1_RANKED.', 'CHARACTERS_USED.']) {
+    const i = text.indexOf(key);
+    if (i !== -1) {
+      const code = text.slice(i + key.length, i + key.length + 3).toUpperCase();
+      if (/^[A-Z]{3}$/.test(code)) return code;
+    }
+  }
+  return '';
+}
+
+function extractMode(text) {
+  let index = 0;
+  while ((index = text.indexOf('GM_', index)) !== -1) {
+    const before = text.slice(Math.max(0, index - 22), index);
+    if (!before.includes('MODE_PLAY_TIME')) {
+      let end = index + 3;
+      while (end < text.length && /[A-Z0-9_]/.test(text[end])) end += 1;
+      return text.slice(index, end).replace(/(1V1)0+$/, '$1').replace(/0+$/, '');
+    }
+    index += 3;
+  }
+  return '';
+}
+
+function parseMatchCompleted(body, headers) {
+  const text = Buffer.from(body).toString('latin1');
+  let result = '';
+  if (text.includes('TOTAL_WINS')) result = 'win';
+  else if (text.includes('TOTAL_LOSSES')) result = 'loss';
+  if (!result) return null;
+  const code = extractCharacter(text);
+  return {
+    result,
+    character: (code && MK11_CHAR_CODES[code]) || code,
+    code,
+    mode: extractMode(text),
+    transaction: String(headers['x-nrs-transaction'] || '')
+  };
+}
+
+const OVERLAY_URL = process.env.OVERLAY_URL || 'http://127.0.0.1:3000';
+
+function pushToOverlay(match) {
+  return new Promise((resolve) => {
+    const payload = JSON.stringify(match);
+    const url = new URL('/api/mk11-match', OVERLAY_URL);
+    const request = http.request({
+      hostname: url.hostname,
+      port: url.port || 3000,
+      path: url.pathname,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }
+    }, response => {
+      response.on('data', () => {});
+      response.on('end', () => resolve(response.statusCode));
+    });
+    request.on('error', () => resolve(0));
+    request.setTimeout(5000, () => { request.destroy(); resolve(0); });
+    request.end(payload);
+  });
+}
+
+async function deliverMatch(match, fromPending) {
+  const label = (match.character || 'personaje desconocido') + ' (' + (match.mode || 'modo desconocido') + ')';
+  const status = await pushToOverlay(match);
+  if (status === 200) {
+    if (match.transaction) {
+      processedTransactions.push(match.transaction);
+      saveProcessed();
+    }
+    if (fromPending) {
+      pendingMatches = pendingMatches.filter(item => item !== match);
+      savePending();
+    }
+    console.log('REGISTRADA EN LA OVERLAY: ' + (match.result === 'win' ? 'VICTORIA' : 'DERROTA') + ' con ' + label);
+  } else if (!fromPending) {
+    pendingMatches.push(match);
+    savePending();
+    console.log('Overlay no disponible (codigo ' + status + '). La partida queda en cola para reintentar.');
+  }
+}
+
+async function handleMatchCompleted(headers, body) {
+  try {
+    const match = parseMatchCompleted(body, headers);
+    if (!match) return;
+    if (match.transaction && processedTransactions.includes(match.transaction)) return;
+    await deliverMatch(match, false);
+  } catch (error) {
+    console.error('Error procesando match_completed: ' + error.message);
+  }
+}
+
+setInterval(() => {
+  for (const item of [...pendingMatches]) {
+    if (item.transaction && processedTransactions.includes(item.transaction)) {
+      pendingMatches = pendingMatches.filter(other => other !== item);
+      continue;
+    }
+    deliverMatch(item, true).catch(() => {});
+  }
+}, 30000);
+
 function forward(req, requestBody, res) {
   return new Promise((resolve, reject) => {
     const target = extractTarget(req.url);
@@ -331,6 +470,9 @@ function forward(req, requestBody, res) {
         res.writeHead(response.statusCode || 502, outHeaders);
         res.end(body);
         if (wantsCapture(req.url)) saveCapture(req.headers, req.method, target, requestBody, { status: response.statusCode, headers: response.headers, body });
+        if (wantsCapture(req.url) && String(req.url).toLowerCase().includes('match_completed') && requestBody.length) {
+          void handleMatchCompleted(req.headers, requestBody);
+        }
         if (req.method === 'POST' && /\/match_completed/i.test(target)) recordMk11Match(requestBody);
         resolve();
       });
@@ -374,6 +516,7 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log('');
   console.log('Forwarder MK11 escuchando en http://127.0.0.1:' + PORT);
   console.log('Esperando las llamadas del juego (curl MITM de ASIMK11)...');
+  console.log('Las partidas de MK11 se registran solas en la overlay (http://127.0.0.1:3000).');
   console.log('Sesion de partidas: http://127.0.0.1:' + PORT + '/api/mk11-session');
   console.log('');
   console.log('AVISO: los JSON de captures/ incluyen las cabeceras de cada llamada,');
