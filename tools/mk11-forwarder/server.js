@@ -10,6 +10,10 @@
  *     funcionando normal, en linea)
  *  4. Guarda copias de las llamadas que interesan (match_completed,
  *     matches/current, auth, access) en la carpeta captures/
+ *  5. PASO 2: decodifica el formato binario x-ag-binary de WB y saca los
+ *     datos de cada partida terminada (modo, personaje, victoria/derrota,
+ *     recompensas). Quedan en captures/mk11-matches.json y se consultan
+ *     con GET /api/mk11-session (el paso 3 sera que el overlay los lea).
  *
  * Sin dependencias: Node 18 o superior. Ejecutar con: node server.js
  */
@@ -21,7 +25,9 @@ const path = require('node:path');
 
 const PORT = 12181;
 const CAPTURES_DIR = path.join(__dirname, 'captures');
+const MATCHES_FILE = path.join(CAPTURES_DIR, 'mk11-matches.json');
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_SAVED_MATCHES = 500;
 const CAPTURE_PATTERNS = ['match_completed', 'matches/current', '/auth', 'access'];
 
 if (!fs.existsSync(CAPTURES_DIR)) fs.mkdirSync(CAPTURES_DIR, { recursive: true });
@@ -72,6 +78,222 @@ function saveCapture(requestHeaders, method, target, requestBody, response) {
   console.log('CAPTURADO -> captures/' + path.basename(file));
 }
 
+/* ------------------------------------------------------------------ */
+/* Paso 2: decodificador del formato binario x-ag-binary de WB.        */
+/*                                                                     */
+/* Formato deducido de las capturas reales:                            */
+/*   0x60 <n>   objeto con n pares; cada par = 0x30 <len> <clave> <valor> */
+/*   0x50 <n>   arreglo con n valores                                  */
+/*   valores:   0x01 null, 0x02 false, 0x03 true,                      */
+/*              0x11 u8, 0x12 i16, 0x13 u16, 0x14 i32, 0x15 u32,       */
+/*              0x18 i64 (todos big endian), 0x21 double,              */
+/*              0x30 string (len u8), 0x40 timestamp u32 (segundos)    */
+/* ------------------------------------------------------------------ */
+
+function decodeAgBinary(buf) {
+  let pos = 0;
+  function readUInt(bytes, signed) {
+    let value = 0;
+    for (let i = 0; i < bytes; i++) value = value * 256 + buf[pos + i];
+    pos += bytes;
+    if (signed && value >= Math.pow(2, bytes * 8 - 1)) value -= Math.pow(2, bytes * 8);
+    return value;
+  }
+  function readString(length) {
+    let binary = false;
+    for (let i = 0; i < length; i++) if (buf[pos + i] < 0x20 || buf[pos + i] > 0x7e) { binary = true; break; }
+    if (binary) { pos += length; return '[binario ' + length + ' bytes]'; }
+    const out = buf.toString('latin1', pos, pos + length);
+    pos += length;
+    return out;
+  }
+  function readValue() {
+    const type = buf[pos++];
+    switch (type) {
+      case 0x01: return null;
+      case 0x02: return false;
+      case 0x03: return true;
+      case 0x11: return readUInt(1, false);
+      case 0x12: return readUInt(2, true);
+      case 0x13: return readUInt(2, false);
+      case 0x14: return readUInt(4, true);
+      case 0x15: return readUInt(4, false);
+      case 0x18: return readUInt(8, true);
+      case 0x21: { const value = buf.readDoubleBE(pos); pos += 8; return value; }
+      case 0x30: return readString(readUInt(1, false));
+      case 0x40: return new Date(readUInt(4, false) * 1000).toISOString();
+      case 0x50: { const count = readUInt(1, false); const list = []; for (let i = 0; i < count; i++) list.push(readValue()); return list; }
+      case 0x60: {
+        const count = readUInt(1, false);
+        const object = {};
+        for (let i = 0; i < count; i++) {
+          if (buf[pos] !== 0x30) throw new Error('Par de clave esperado en el byte ' + pos + ' (0x' + buf[pos].toString(16) + ')');
+          pos++;
+          const key = readString(readUInt(1, false));
+          object[key] = readValue();
+        }
+        return object;
+      }
+      default: throw new Error('Tipo desconocido 0x' + type.toString(16) + ' en el byte ' + (pos - 1));
+    }
+  }
+  const value = readValue();
+  if (pos !== buf.length) throw new Error('Sobran ' + (buf.length - pos) + ' bytes al final del cuerpo');
+  return value;
+}
+
+// Etiquetas bonitas para los codigos internos. Si aparece un codigo nuevo se
+// muestra tal cual; se pueden agregar mas aqui sin tocar nada mas.
+const CHARACTER_NAMES = {
+  JOK: 'Joker', SCO: 'Scorpion', SUB: 'Sub-Zero', RAI: 'Raiden', FRO: 'Frost',
+  BAR: 'Baraka', RAM: 'Rambo', JAC: 'Jacqui', KAN: 'Kano', KAB: 'Kabal'
+};
+const MODE_NAMES = {
+  GM_RANKED_ON_1V1: 'Clasificatoria 1v1',
+  GM_PLAYER_MATCH_ON_1V1: 'Partida 1v1',
+  GM_PRIVATE_MATCH_ON_1V1: 'Privada 1v1',
+  GM_PLAYER_MATCH_ON_KOTH: 'Rey de la colina',
+  GM_PRIVATE_MATCH_ON_KOTH: 'KOTH privada'
+};
+
+// Convierte el cuerpo binario de POST /ssc/invoke/match_completed en una
+// partida normalizada. Devuelve null si no se parece a una partida.
+function parseMatchCompleted(body) {
+  let payload;
+  try {
+    payload = decodeAgBinary(body);
+  } catch (error) {
+    console.log('AVISO: no pude decodificar el match_completed (' + error.message + ').');
+    return null;
+  }
+  const rewardsRoot = payload && payload.rewards ? payload.rewards : {};
+  const operations = rewardsRoot && payload.userData && payload.userData.profileStats
+    ? payload.userData.profileStats.operations || [] : [];
+  const set = {};
+  for (const op of operations) if (Array.isArray(op) && op[0] === 'set') set[op[1]] = op[2];
+  const items = rewardsRoot.user_data && rewardsRoot.user_data.data && rewardsRoot.user_data.data.Unknown
+    ? rewardsRoot.user_data.data.Unknown.items || [] : [];
+
+  let character = '';
+  for (const key of Object.keys(set)) {
+    const match = key.match(/^data\.game\.mp\.CHARACTERS_USED\.(.+)$/);
+    if (match) { character = match[1]; break; }
+  }
+  if (!character) {
+    for (const key of Object.keys(set)) {
+      const match = key.match(/^data\.game\.mp\.CHARACTERS_USED_1V1_RANKED\.(.+)$/);
+      if (match) { character = match[1]; break; }
+    }
+  }
+
+  let result = 'desconocido';
+  const hasWins = Object.hasOwn(set, 'data.game.mp.TOTAL_WINS');
+  const hasLosses = Object.hasOwn(set, 'data.game.mp.TOTAL_LOSSES');
+  if (hasWins && !hasLosses) result = 'win';
+  else if (hasLosses && !hasWins) result = 'loss';
+  else if (hasWins && hasLosses) result = 'empate';
+
+  const expRewards = {};
+  for (const item of rewardsRoot.inc_consumable || []) {
+    if (item && item.item_slug) expRewards[item.item_slug] = item.inc_amount;
+  }
+
+  const totals = {};
+  for (const key of ['TOTAL_MATCHES', 'TOTAL_WINS', 'TOTAL_LOSSES']) {
+    const value = set['data.game.mp.' + key];
+    if (typeof value === 'number') totals[key] = value;
+  }
+
+  return {
+    id: String(rewardsRoot.user_data && rewardsRoot.user_data.transaction_id || ''),
+    at: new Date().toISOString(),
+    mode: items[0] ? String(items[0].source || '') : '',
+    modeLabel: MODE_NAMES[items[0] && items[0].source] || (items[0] ? String(items[0].source || '') : ''),
+    character,
+    characterLabel: CHARACTER_NAMES[character] || character,
+    result,
+    opponentRef: items[0] ? String(items[0].source_detail || '') : '',
+    exp: typeof expRewards.Exp_Player === 'number' ? expRewards.Exp_Player : null,
+    koins: typeof expRewards.Exp_Koins === 'number' ? expRewards.Exp_Koins : null,
+    characterExp: character && typeof expRewards['Exp_' + character] === 'number' ? expRewards['Exp_' + character] : null,
+    totals
+  };
+}
+
+// Lista persistente de partidas detectadas (captures/mk11-matches.json).
+function loadMatches() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(MATCHES_FILE, 'utf8'));
+    return Array.isArray(raw) ? raw : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function saveMatches(matches) {
+  fs.writeFileSync(MATCHES_FILE, JSON.stringify(matches, null, 2), 'utf8');
+}
+
+let mk11Matches = loadMatches();
+
+function recordMk11Match(body) {
+  const match = parseMatchCompleted(body);
+  if (!match) return;
+  if (match.id && mk11Matches.some(item => item.id === match.id)) return; // duplicado
+  mk11Matches.push(match);
+  if (mk11Matches.length > MAX_SAVED_MATCHES) mk11Matches = mk11Matches.slice(-MAX_SAVED_MATCHES);
+  saveMatches(mk11Matches);
+  const wins = mk11Matches.filter(item => item.result === 'win').length;
+  const losses = mk11Matches.filter(item => item.result === 'loss').length;
+  const total = typeof match.totals.TOTAL_MATCHES === 'number' ? ' (partida ' + match.totals.TOTAL_MATCHES + ' del perfil)' : '';
+  console.log('');
+  console.log('PARTIDA MK11: ' + (match.modeLabel || match.mode || 'modo ?') + ' \u00b7 ' +
+    (match.characterLabel || '?') + ' \u00b7 ' +
+    (match.result === 'win' ? 'VICTORIA' : match.result === 'loss' ? 'derrota' : match.result) +
+    total);
+  console.log('Sesion forwarder: ' + wins + ' victorias / ' + losses + ' derrotas. Consulta http://127.0.0.1:' + PORT + '/api/mk11-session');
+}
+
+function sendJson(res, status, object) {
+  const body = JSON.stringify(object, null, 2);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Access-Control-Allow-Origin': '*'
+  });
+  res.end(body);
+}
+
+function handleApi(req, res, pathname) {
+  if (req.method === 'GET' && pathname === '/api/mk11-session') {
+    const wins = mk11Matches.filter(item => item.result === 'win').length;
+    const losses = mk11Matches.filter(item => item.result === 'loss').length;
+    const last = mk11Matches.length ? mk11Matches[mk11Matches.length - 1] : null;
+    return sendJson(res, 200, {
+      ok: true,
+      game: 'mk11',
+      updatedAt: last ? last.at : null,
+      sesion: { partidas: mk11Matches.length, victorias: wins, derrotas: losses },
+      totales: last ? last.totals : {},
+      partidas: mk11Matches.slice(-50)
+    });
+  }
+  if (req.method === 'POST' && pathname === '/api/mk11-reset') {
+    mk11Matches = [];
+    saveMatches(mk11Matches);
+    console.log('Lista de partidas MK11 reiniciada.');
+    return sendJson(res, 200, { ok: true, game: 'mk11', sesion: { partidas: 0, victorias: 0, derrotas: 0 }, partidas: [] });
+  }
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type'
+    });
+    return res.end();
+  }
+  return sendJson(res, 404, { ok: false, error: 'Endpoint no encontrado. Usa GET /api/mk11-session o POST /api/mk11-reset.' });
+}
+
 function forward(req, requestBody, res) {
   return new Promise((resolve, reject) => {
     const target = extractTarget(req.url);
@@ -109,6 +331,7 @@ function forward(req, requestBody, res) {
         res.writeHead(response.statusCode || 502, outHeaders);
         res.end(body);
         if (wantsCapture(req.url)) saveCapture(req.headers, req.method, target, requestBody, { status: response.statusCode, headers: response.headers, body });
+        if (req.method === 'POST' && /\/match_completed/i.test(target)) recordMk11Match(requestBody);
         resolve();
       });
     });
@@ -124,6 +347,14 @@ function forward(req, requestBody, res) {
 }
 
 const server = http.createServer((req, res) => {
+  const pathname = String(req.url || '').split('?')[0];
+  if (pathname.startsWith('/api/')) {
+    try {
+      return handleApi(req, res, pathname);
+    } catch (error) {
+      return sendJson(res, 500, { ok: false, error: error.message });
+    }
+  }
   const chunks = [];
   let size = 0;
   req.on('data', chunk => {
@@ -143,6 +374,7 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log('');
   console.log('Forwarder MK11 escuchando en http://127.0.0.1:' + PORT);
   console.log('Esperando las llamadas del juego (curl MITM de ASIMK11)...');
+  console.log('Sesion de partidas: http://127.0.0.1:' + PORT + '/api/mk11-session');
   console.log('');
   console.log('AVISO: los JSON de captures/ incluyen las cabeceras de cada llamada,');
   console.log('y ahi viaja tu token de sesion. No los publiques: si necesitas');

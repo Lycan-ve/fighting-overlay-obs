@@ -49,6 +49,22 @@ la clave que apunte a la URL del servidor API de WB y cámbiala al forwarder.)
 4. Juega una partida: en `captures/` deben aparecer los JSON de
    match_completed / matches-current / auth / access.
 
+## Paso 2: partidas detectadas automáticamente (implemented)
+
+El forwarder decodifica el formato binario `x-ag-binary` del cuerpo de
+`POST /ssc/invoke/match_completed` y guarda cada partida en
+`captures/mk11-matches.json` con: modo (clasificatoria 1v1, etc.),
+personaje, victoria/derrota, EXP/koins ganados y los totales del perfil.
+En la consola verás `PARTIDA MK11: ...` al terminar cada partida.
+
+Endpoints para el overlay (paso 3):
+
+- `GET /api/mk11-session` → sesión actual (partidas, victorias, derrotas,
+  totales del perfil y últimas 50 partidas).
+- `POST /api/mk11-reset` → vacía la lista de partidas detectadas.
+
+La partida se identifica por su `transaction_id`, así que recargar no duplica.
+
 ## Avisos
 
 - Los JSON de `captures/` incluyen cabeceras con tu token de sesión: no publiques
