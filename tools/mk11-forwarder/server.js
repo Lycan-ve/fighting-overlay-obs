@@ -1,176 +1,151 @@
 'use strict';
 
 /**
- * MK11 Forwarder — prototipo de captura para el tracking propio.
+ * MK11 Forwarder - captura pasiva del API de WB para el tracking propio.
  *
  * Que hace:
  *  1. Escucha en http://127.0.0.1:12181
  *  2. Recibe las llamadas del juego que ASIMK11 redirige a /mitm/<url original>
  *  3. Las reenvia a los servidores de WB SIN MODIFICARLAS (el juego sigue
  *     funcionando normal, en linea)
- *  4. Guarda copias de las peticiones que nos interesan (match_completed,
- *     matches/current, auth/access) en la carpeta captures/
+ *  4. Guarda copias de las llamadas que interesan (match_completed,
+ *     matches/current, auth, access) en la carpeta captures/
  *
  * Sin dependencias: Node 18 o superior. Ejecutar con: node server.js
  */
 
-const http = require('http');
-const https = require('https');
-const fs = require('fs');
-const path = require('path');
-const { URL } = require('url');
+const http = require('node:http');
+const https = require('node:https');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const PORT = 12181;
-const CAPTURE_DIR = path.join(__dirname, 'captures');
+const CAPTURES_DIR = path.join(__dirname, 'captures');
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const CAPTURE_PATTERNS = ['match_completed', 'matches/current', '/auth', 'access'];
 
-// Endpoints cuya copia nos interesa guardar. Se ira ampliando cuando
-// descubramos los nombres exactos en las capturas.
-const INTERESTING = [
-  'match_completed',
-  'matches/current',
-  'match_state',
-  'gamesession',
-  'auth',
-  'access',
-];
+if (!fs.existsSync(CAPTURES_DIR)) fs.mkdirSync(CAPTURES_DIR, { recursive: true });
 
-fs.mkdirSync(CAPTURE_DIR, { recursive: true });
-const logFile = path.join(CAPTURE_DIR, 'forwarder.log');
-
-function log(...args) {
-  const line = `[${new Date().toISOString()}] ${args.join(' ')}`;
-  console.log(line);
-  try { fs.appendFileSync(logFile, line + '\n'); } catch (_) {}
+function wantsCapture(rawPath) {
+  const lower = String(rawPath || '').toLowerCase();
+  return CAPTURE_PATTERNS.some(pattern => lower.includes(pattern));
 }
 
-function isInteresting(url) {
-  const s = url.toLowerCase();
-  return INTERESTING.some((k) => s.includes(k));
+// ASIMK11 construye la URL redirigida concatenando szMITMUrl + '/' + endpoint.
+// Segun como este el .ini puede llegar con barra doble, sin esquema o como ruta
+// relativa; esta funcion normaliza todas las variantes a una URL absoluta.
+function extractTarget(rawPath) {
+  const index = String(rawPath || '').toLowerCase().indexOf('/mitm/');
+  if (index === -1) return '';
+  let destination = rawPath.slice(index + 6).replace(/^\/+/, '');
+  const schemeIndex = destination.search(/https?:\/\//i);
+  if (schemeIndex > 0) destination = destination.slice(schemeIndex);
+  if (!/^https?:\/\//i.test(destination)) destination = 'https://mk11-api.wbagora.com/' + destination;
+  return destination;
 }
 
-function readBody(req) {
+function bodyPreview(buffer) {
+  const text = Buffer.from(buffer).toString('utf8');
+  return text.replace(/[^\x20-\x7E\n\r\t]/g, '\u00b7').slice(0, 20000);
+}
+
+let captureIndex = 0;
+
+function saveCapture(requestHeaders, method, target, requestBody, response) {
+  captureIndex += 1;
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const endpoint = target.replace(/^https?:\/\//i, '').replace(/[^a-zA-Z0-9.-]/g, '_').slice(0, 80) || 'llamada';
+  const file = path.join(CAPTURES_DIR, stamp + '_' + captureIndex + '_' + endpoint + '.json');
+  const record = {
+    at: new Date().toISOString(),
+    method,
+    target,
+    requestHeaders,
+    requestBodyPreview: bodyPreview(requestBody),
+    requestBodyBase64: Buffer.from(requestBody).toString('base64'),
+    responseStatus: response.status,
+    responseHeaders: response.headers,
+    responseBodyPreview: bodyPreview(response.body),
+    responseBodyBase64: Buffer.from(response.body).toString('base64')
+  };
+  fs.writeFileSync(file, JSON.stringify(record, null, 2), 'utf8');
+  console.log('CAPTURADO -> captures/' + path.basename(file));
+}
+
+function forward(req, requestBody, res) {
   return new Promise((resolve, reject) => {
-    const chunks = [];
-    req.on('data', (c) => chunks.push(c));
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
+    const target = extractTarget(req.url);
+    console.log(req.method + ' ' + (target || req.url));
+    if (!target) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Solo se aceptan rutas /mitm/<url>.');
+      return resolve();
+    }
+    const url = new URL(target);
+    const headers = { ...req.headers };
+    delete headers.host;
+    delete headers.connection;
+    delete headers['content-length'];
+    if (requestBody.length) headers['content-length'] = String(requestBody.length);
+
+    const request = https.request({
+      protocol: url.protocol,
+      hostname: url.hostname,
+      port: url.port || 443,
+      path: url.pathname + url.search,
+      method: req.method,
+      headers
+    }, response => {
+      const parts = [];
+      response.on('data', chunk => parts.push(chunk));
+      response.on('end', () => {
+        const body = Buffer.concat(parts);
+        const outHeaders = {};
+        for (const [name, value] of Object.entries(response.headers)) {
+          if (['transfer-encoding', 'connection', 'content-length'].includes(name)) continue;
+          outHeaders[name] = value;
+        }
+        outHeaders['content-length'] = String(body.length);
+        res.writeHead(response.statusCode || 502, outHeaders);
+        res.end(body);
+        if (wantsCapture(req.url)) saveCapture(req.headers, req.method, target, requestBody, { status: response.statusCode, headers: response.headers, body });
+        resolve();
+      });
+    });
+    request.on('error', error => {
+      if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('El forwarder no pudo hablar con WB: ' + error.message);
+      reject(error);
+    });
+    request.setTimeout(20000, () => request.destroy(new Error('Tiempo de espera agotado hablando con WB.')));
+    if (requestBody.length) request.write(requestBody);
+    request.end();
   });
 }
 
-function forward(method, target, headers, body) {
-  return new Promise((resolve, reject) => {
-    const h = { ...headers };
-    delete h.host;
-    delete h.connection;
-    delete h['content-length'];
-    if (body && body.length) h['content-length'] = String(body.length);
-
-    const lib = target.protocol === 'http:' ? http : https;
-    const req = lib.request(
-      {
-        protocol: target.protocol,
-        hostname: target.hostname,
-        port: target.port || (target.protocol === 'https:' ? 443 : 80),
-        path: target.pathname + target.search,
-        method,
-        headers: h,
-      },
-      (res) => resolve(res)
-    );
-    req.on('error', reject);
-    if (body && body.length) req.write(body);
-    req.end();
+const server = http.createServer((req, res) => {
+  const chunks = [];
+  let size = 0;
+  req.on('data', chunk => {
+    size += chunk.length;
+    if (size <= MAX_BODY_BYTES) chunks.push(chunk);
   });
-}
-
-function printable(buf, max) {
-  return buf
-    .toString('utf8')
-    .replace(/[^\x20-\x7E\n\r\t]/g, '·')
-    .slice(0, max);
-}
-
-const server = http.createServer(async (req, res) => {
-  try {
-    const raw = req.url || '';
-    const i = raw.indexOf('/mitm/');
-    if (i < 0) {
-      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
-      res.end('MK11 forwarder activo. ASIMK11 debe apuntar a http://127.0.0.1:12181/mitm/');
-      return;
-    }
-
-    // ASIMK11 manda el endpoint despues de /mitm/. Puede llegar como URL
-    // completa, con barras duplicadas o como ruta relativa; toleramos todo.
-    let dest = raw.slice(i + 6).replace(/^\/+/, '');
-    const httpIdx = dest.search(/https?:\/\//i);
-    if (httpIdx >= 0) dest = dest.slice(httpIdx);
-    if (!/^https?:\/\//i.test(dest)) {
-      dest = 'https://mk11-api.wbagora.com/' + dest;
-    }
-    let target;
-    try {
-      target = new URL(dest);
-    } catch (_) {
-      res.writeHead(400);
-      res.end('forwarder: URL invalida: ' + dest);
-      return;
-    }
-
-    const body = await readBody(req);
-    log(`${req.method} ${target.hostname}${target.pathname}${target.search}`);
-
-    const upres = await forward(req.method, target, req.headers, body);
-
-    // Respuesta tal cual, quitando solo cabeceras de salto
-    const resHeaders = { ...upres.headers };
-    delete resHeaders['transfer-encoding'];
-    delete resHeaders.connection;
-
-    const chunks = [];
-    upres.on('data', (c) => chunks.push(c));
-    upres.on('end', () => {
-      const upBody = Buffer.concat(chunks);
-      resHeaders['content-length'] = String(upBody.length);
-      res.writeHead(upres.statusCode || 502, resHeaders);
-      res.end(upBody);
-
-      if (isInteresting(dest)) {
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-        const name = (target.pathname + target.search)
-          .replace(/[^a-zA-Z0-9]+/g, '_')
-          .slice(-70);
-        const file = path.join(CAPTURE_DIR, `${stamp}_${name}.json`);
-        const record = {
-          time: new Date().toISOString(),
-          method: req.method,
-          url: dest,
-          requestHeaders: req.headers,
-          requestBodyB64: body.toString('base64'),
-          requestBodyPreview: printable(body, 20000),
-          status: upres.statusCode,
-          responseHeaders: upres.headers,
-          responseBodyB64: upBody.toString('base64'),
-          responseBodyPreview: printable(upBody, 20000),
-        };
-        fs.writeFileSync(file, JSON.stringify(record, null, 2));
-        log(`CAPTURADO -> captures/${path.basename(file)} (respuesta: ${upBody.length} bytes)`);
-      }
+  req.on('end', () => {
+    const body = size <= MAX_BODY_BYTES ? Buffer.concat(chunks) : Buffer.alloc(0);
+    forward(req, body, res).catch(error => {
+      console.error('Error en la llamada: ' + error.message);
     });
-    upres.on('error', (e) => {
-      log('error upstream:', e.message);
-      if (!res.headersSent) res.writeHead(502);
-      res.end('forwarder: upstream error');
-    });
-  } catch (e) {
-    log('error:', e.message);
-    if (!res.headersSent) res.writeHead(500);
-    res.end('forwarder error: ' + e.message);
-  }
+  });
+  req.on('error', () => {});
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  log(`Forwarder MK11 escuchando en http://127.0.0.1:${PORT}`);
-  log('Configura ASIMK11 para que su curl MITM apunte a: http://127.0.0.1:12181/mitm/');
-  log(`Las capturas se guardan en: ${CAPTURE_DIR}`);
+  console.log('');
+  console.log('Forwarder MK11 escuchando en http://127.0.0.1:' + PORT);
+  console.log('Esperando las llamadas del juego (curl MITM de ASIMK11)...');
+  console.log('');
+  console.log('AVISO: los JSON de captures/ incluyen las cabeceras de cada llamada,');
+  console.log('y ahi viaja tu token de sesion. No los publiques: si necesitas');
+  console.log('compartir, manda solo los requestBodyPreview / responseBodyPreview.');
+  console.log('');
 });
