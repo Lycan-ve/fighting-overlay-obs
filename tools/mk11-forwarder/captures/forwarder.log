@@ -1,0 +1,8 @@
+[2026-12-03T17:03:29.476Z] Forwarder MK11 escuchando en http://127.0.0.1:12181
+[2026-12-03T17:03:29.481Z] Configura ASIMK11 para que su curl MITM apunte a: http://127.0.0.1:12181/mitm/
+[2026-12-03T17:03:29.481Z] Las capturas se guardan en: D:\PNGtuber\fighting-overlay-obs\tools\mk11-forwarder\captures
+[2026-12-03T17:10:25.519Z] GET mk11-api.wbagora.com/
+[2026-12-03T17:13:03.016Z] GET mk11-api.wbagora.com/
+[2026-12-03T17:13:31.064Z] Forwarder MK11 escuchando en http://127.0.0.1:12181
+[2026-12-03T17:13:31.068Z] Configura ASIMK11 para que su curl MITM apunte a: http://127.0.0.1:12181/mitm/
+[2026-12-03T17:13:31.069Z] Las capturas se guardan en: D:\PNGtuber\fighting-overlay-obs\tools\mk11-forwarder\captures
