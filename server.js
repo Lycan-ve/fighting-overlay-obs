@@ -33,14 +33,14 @@ const ROSTERS = {
     'Sol', 'Ky', 'May', 'Axl', 'Chipp', 'Potemkin', 'Faust', 'Millia', 'Zato',
     'Ramlethal', 'Leo', 'Nagoriyuki', 'Giovanna', 'Anji', 'I-No', 'Goldlewis',
     'Jack-O', 'Happy Chaos', 'Baiken', 'Testament', 'Bridget', 'Sin', 'Bedman?',
-    'Asuka', 'Johnny', 'Elphelt', 'A.B.A', 'Slayer', 'Venom', 'Dizzy', 'Unika', 'Lucy'
+    'Asuka', 'Johnny', 'Elphelt', 'A.B.A', 'Slayer', 'Venom', 'Dizzy', 'Unika', 'Lucy', 'Jam', 'Robo-Ky'
   ]),
   'mk11': new Set([
     'Scorpion', 'Liu Kang', 'Kung Lao', 'Sub-Zero', 'Raiden', 'Sonya', 'Johnny Cage',
     'Cassie Cage', 'Jax', 'Jacqui Briggs', 'Baraka', 'Jade', 'Kitana', 'Mileena',
     'Skarlet', "D'Vorah", 'Kotal Kahn', 'Geras', 'Kollector', 'Noob Saibot', 'Cetrion',
     'Shao Kahn', 'Frost', 'Erron Black', 'Shang Tsung', 'Nightwolf', 'Sindel',
-    'Terminator', 'Joker', 'Spawn', 'Fujin', 'Sheeva', 'RoboCop', 'Rain', 'Rambo'
+    'Terminator', 'Joker', 'Spawn', 'Fujin', 'Sheeva', 'RoboCop', 'Rain', 'Rambo', 'Kabal', 'Kano'
   ])
 };
 
@@ -754,7 +754,7 @@ if (state.ggstApi && state.ggstApi.enabled) pollGgstReplays().catch(() => {});
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log('');
-  console.log('Overlay de juegos de pelea v0.9.0 lista:');
+  console.log('Overlay de juegos de pelea v0.11.1 lista:');
   console.log('  Panel de control: http://127.0.0.1:' + PORT + '/dashboard');
   console.log('  Overlay para OBS: http://127.0.0.1:' + PORT + '/overlay');
   const interfaces = os.networkInterfaces();

@@ -1,4 +1,4 @@
-# Fighting Overlay OBS — v0.11
+# Fighting Overlay OBS — v0.11.1
 
 Overlay y tracking local para OBS: marcador W/L, win rate, racha, historial de partidas, estadísticas y **detección automática por OCR** en 2XKO, Guilty Gear Strive y Mortal Kombat 11. Cada juego tiene su propio tema visual, y los mains y personajes detectados muestran retratos: iconos locales incluidos en `public/Assest` para Guilty Gear Strive y retratos del repositorio Hot-Coffee-Frontend para 2XKO (en MK11 el HUD no muestra personajes, así que se usan gamertags; sus iconos usan IDs numéricos y se activan rellenando `public/Assest/MK 11/names.json`).
 
@@ -97,7 +97,7 @@ La captura se procesa en el navegador del propio equipo mediante Tesseract.js. N
 
 ## Retratos y selección visual de mains
 
-*   El picker de mains muestra el roster del juego activo; los retratos PNG existen para el roster de 2XKO (`Lycan-ve/Hot-Coffee-Frontend/public/fighters`), los demás juegos muestran el nombre.
+*   El picker de mains muestra el roster del juego activo. Los retratos aparecen cuando hay icono disponible: 2XKO usa los PNG del repositorio Hot-Coffee-Frontend, GGST los iconos locales de `public/Assest/Guilty Gear Strive`, y MK11 los de `public/Assest/MK 11` para los personajes definidos en `names.json` (los demás muestran el nombre).
 *   La selección admite hasta tres mains y sincroniza el campo de texto.
 *   Con **Aplicar mains automáticamente**, lo que detecta el OCR se guarda como tus mains.
 

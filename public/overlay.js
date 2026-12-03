@@ -4,7 +4,7 @@ const el = id => document.getElementById(id);
 const FIGHTER_ASSET_BASE = 'https://raw.githubusercontent.com/Lycan-ve/Hot-Coffee-Frontend/master/public/fighters/';
 // Iconos locales de Guilty Gear Strive dentro del propio repo (public/Assest).
 const GGST_ASSET_PATH = '/Assest/' + encodeURIComponent('Guilty Gear Strive') + '/';
-const GGST_ICON_KEYS = { 'A.B.A': 'ABA', 'Bedman?': 'Bed', 'Happy Chaos': 'HappyChaos' };
+const GGST_ICON_KEYS = { 'A.B.A': 'ABA', 'Bedman?': 'Bed', 'Happy Chaos': 'HappyChaos', 'Robo-Ky': 'Robo' };
 
 // Iconos locales de MK11: names.json mapea nombre de personaje a su ID numérico.
 const MK11_ASSET_PATH = '/Assest/' + encodeURIComponent('MK 11') + '/';
@@ -18,7 +18,7 @@ fetch(MK11_ASSET_PATH + 'names.json', { cache: 'no-store' })
   })
   .catch(() => { mk11PortraitMap = {}; });
 const CHAMPIONS_2XKO = new Set(['Ahri','Akali','Blitzcrank','Braum','Caitlyn','Darius','Ekko','Illaoi','Jinx','Lux','Samira','Senna','Sett','Teemo','Thresh','Vi','Warwick','Yasuo']);
-const CHAMPIONS_GGST = new Set(['Sol','Ky','May','Axl','Chipp','Potemkin','Faust','Millia','Zato','Ramlethal','Leo','Nagoriyuki','Giovanna','Anji','I-No','Goldlewis','Jack-O','Happy Chaos','Baiken','Testament','Bridget','Sin','Bedman?','Asuka','Johnny','Elphelt','A.B.A','Slayer','Venom','Dizzy','Unika','Lucy']);
+const CHAMPIONS_GGST = new Set(['Sol','Ky','May','Axl','Chipp','Potemkin','Faust','Millia','Zato','Ramlethal','Leo','Nagoriyuki','Giovanna','Anji','I-No','Goldlewis','Jack-O','Happy Chaos','Baiken','Testament','Bridget','Sin','Bedman?','Asuka','Johnny','Elphelt','A.B.A','Slayer','Venom','Dizzy','Unika','Lucy','Jam','Robo-Ky']);
 
 function fighterAssetUrl(name, game) {
   if (game === 'ggst') {
