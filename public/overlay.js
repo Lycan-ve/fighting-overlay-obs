@@ -92,42 +92,24 @@ function render(state) {
     streak.hidden = true;
   }
 
-  const isDetectionFresh = Array.isArray(profile.detectedCharacters)
-    && profile.detectedCharacters.length > 0
-    && profile.detectedAt
-    && Date.now() - profile.detectedAt < 45000;
-  const detectedRow = el('team-detected-row');
-  detectedRow.hidden = !isDetectionFresh;
-  if (!detectedRow.hidden) appendChips(el('detected-chips'), profile.detectedCharacters, 'detected-chip', state.selectedGame);
 
-  const opponentsFresh = Array.isArray(profile.detectedOpponents)
-    && profile.detectedOpponents.length > 0
-    && profile.detectedOpponentsAt
-    && Date.now() - profile.detectedOpponentsAt < 45000;
-  const opponentsRow = el('team-opponents-row');
-  opponentsRow.hidden = !opponentsFresh;
-  if (!opponentsRow.hidden) appendChips(el('opponents-chips'), profile.detectedOpponents, 'detected-chip', state.selectedGame);
-
-  const toast = el('result-toast');
-  const result = state.lastResult;
-  if (result && result.game === state.selectedGame && Date.now() - result.at < 3500) {
-    toast.hidden = false;
-    toast.className = 'result-toast ' + result.result;
-    toast.textContent = result.result === 'win' ? '✓ VICTORIA' : '✕ DERROTA';
-  } else {
-    toast.hidden = true;
-  }
-}
 
 async function refresh() {
   try {
     const response = await fetch('/api/state', { cache: 'no-store' });
     if (!response.ok) throw new Error('No se pudo consultar el marcador');
-    render(await response.json());
+    const state = await response.json();
+    const json = JSON.stringify(state);
+    if (json !== lastStateJson) {
+      lastStateJson = json;
+      render(state);
+    } else {
+      renderToast(state);
+    }
   } catch (error) {
     console.warn(error.message);
   }
 }
 
 refresh();
-setInterval(refresh, 650);
+setInterval(refresh, 1500);

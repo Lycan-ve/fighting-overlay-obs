@@ -524,4 +524,4 @@ $('game-select').addEventListener('change', () => {
 $('scale-range').addEventListener('input', () => $('scale-output').value = $('scale-range').value + '%');
 $('opacity-range').addEventListener('input', () => $('opacity-output').value = $('opacity-range').value + '%');
 refresh();
-setInterval(refresh, 700);
+setInterval(refresh, 1500);

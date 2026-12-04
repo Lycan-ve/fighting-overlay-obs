@@ -8,8 +8,7 @@
  *  2. Recibe las llamadas del juego que ASIMK11 redirige a /mitm/<url original>
  *  3. Las reenvia a los servidores de WB SIN MODIFICARLAS (el juego sigue
  *     funcionando normal, en linea)
- *  4. Guarda copias de las llamadas que interesan (match_completed,
- *     matches/current, auth, access) en la carpeta captures/
+ *  4. Guarda copia de cada match_completed en la carpeta captures/
  *  5. PASO 2: decodifica el formato binario x-ag-binary de WB y saca los
  *     datos de cada partida terminada (modo, personaje, victoria/derrota,
  *     recompensas). Quedan en captures/mk11-matches.json y se consultan
@@ -28,7 +27,7 @@ const CAPTURES_DIR = path.join(__dirname, 'captures');
 const MATCHES_FILE = path.join(CAPTURES_DIR, 'mk11-matches.json');
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_SAVED_MATCHES = 500;
-const CAPTURE_PATTERNS = ['match_completed', 'matches/current', '/auth', 'access'];
+const CAPTURE_PATTERNS = ['match_completed']; // matches/current y auth se consultan a cada rato: capturarlos llenaba el disco
 
 if (!fs.existsSync(CAPTURES_DIR)) fs.mkdirSync(CAPTURES_DIR, { recursive: true });
 
@@ -62,20 +61,34 @@ function saveCapture(requestHeaders, method, target, requestBody, response) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const endpoint = target.replace(/^https?:\/\//i, '').replace(/[^a-zA-Z0-9.-]/g, '_').slice(0, 80) || 'llamada';
   const file = path.join(CAPTURES_DIR, stamp + '_' + captureIndex + '_' + endpoint + '.json');
+  const big = requestBody.length > 262144 || response.body.length > 262144;
   const record = {
     at: new Date().toISOString(),
     method,
     target,
     requestHeaders,
     requestBodyPreview: bodyPreview(requestBody),
-    requestBodyBase64: Buffer.from(requestBody).toString('base64'),
+    requestBodyBase64: big ? null : Buffer.from(requestBody).toString('base64'),
     responseStatus: response.status,
     responseHeaders: response.headers,
     responseBodyPreview: bodyPreview(response.body),
-    responseBodyBase64: Buffer.from(response.body).toString('base64')
+    responseBodyBase64: big ? null : Buffer.from(response.body).toString('base64')
   };
   fs.writeFileSync(file, JSON.stringify(record, null, 2), 'utf8');
+  pruneCaptures();
   console.log('CAPTURADO -> captures/' + path.basename(file));
+}
+
+// Mantiene captures/ pequeno: deja maximo 40 capturas y borra las mas viejas.
+function pruneCaptures() {
+  if (captureIndex % 10 !== 0) return;
+  let files = [];
+  try {
+    files = fs.readdirSync(CAPTURES_DIR).filter(name => name.endsWith('.json') && name !== 'mk11-matches.json').sort();
+  } catch (error) { return; }
+  while (files.length > 40) {
+    try { fs.unlinkSync(path.join(CAPTURES_DIR, files.shift())); } catch (error) { break; }
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -379,10 +392,11 @@ setInterval(() => {
   }
 }, 30000);
 
+// Con MK11_VERBOSE=1 se vuelve a imprimir cada llamada reenviada.
 function forward(req, requestBody, res) {
+  if (process.env.MK11_VERBOSE) console.log(req.method + ' ' + (extractTarget(req.url) || req.url));
   return new Promise((resolve, reject) => {
     const target = extractTarget(req.url);
-    console.log(req.method + ' ' + (target || req.url));
     if (!target) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Solo se aceptan rutas /mitm/<url>.');
