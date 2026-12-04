@@ -52,97 +52,19 @@
             <div id="main-picker" class="fighter-picker" aria-label="Seleccionar personajes principales"></div>
             <p class="picker-hint" id="picker-hint">Selecciona hasta tres personajes. También puedes escribir sus nombres arriba.</p>
           </div>
-          <div class="toggle-row">
-            <div class="toggle-copy"><strong>Aplicar mains automáticamente</strong><small>Cuando el detector confirma tu personaje o equipo en pantalla, se guarda como tus mains sin pulsar nada. Se puede seguir editando a mano.</small></div>
-            <label class="switch"><input type="checkbox" id="auto-apply-toggle"><span class="track"></span><span class="thumb"></span></label>
-          </div>
+
           <button id="save-profile" class="button button-primary">Guardar perfil <span>↗</span></button>
           <div id="save-message" class="inline-message" role="status"></div>
-        </section>
-
-        <section class="panel-section detection-section">
-          <div class="section-heading">
-            <div><div class="eyebrow">LECTURA DEL HUD</div><h2>Detección automática</h2></div>
-            <span class="section-mark">02</span>
-          </div>
-          <p class="section-description">Elige la fuente de captura: la ventana del juego o la cámara virtual de OBS, que lee la captura que OBS ya hace para tu transmisión sin compartir nada en el navegador. Con la detección activa, el lector identifica tu personaje o equipo, al rival y el resultado de cada partida, todo automáticamente. Experimental: usa las vistas de diagnóstico para afinar los recortes.</p>
-          <label class="field-label" for="capture-source">Fuente de captura del detector</label>
-          <select id="capture-source" class="text-input">
-            <option value="window">Compartir la ventana del juego</option>
-            <option value="virtualcam">Cámara virtual de OBS · sin compartir ventana</option>
-          </select>
-          <label class="field-label" for="hud-side">¿En qué lado aparece tu jugador?</label>
-          <select id="hud-side" class="text-input">
-            <option value="left">Izquierda · como en tu escena</option>
-            <option value="right">Derecha</option>
-          </select>
-          <div class="detector-actions">
-            <button id="start-detection" class="button button-detect"><span class="button-play">▶</span> Iniciar detección</button>
-            <button id="stop-detection" class="button button-stop" hidden>Detener</button>
-          </div>
-          <div class="detector-status" id="detector-status" role="status"><span class="status-dot status-idle"></span> Detector apagado</div>
-          <div class="detected-result" id="detected-result">
-            <div class="detected-heading"><span>PERSONAJES LEÍDOS</span><span id="detected-confidence">—</span></div>
-            <div class="detected-list" id="detected-list"><span class="detected-empty">Aún no hay personajes detectados</span></div>
-          </div>
-          <div class="ocr-preview-wrap">
-            <div class="ocr-preview-label">RECORTE DEL HUD · TU LADO</div>
-            <canvas id="ocr-crop-preview" width="960" height="135"></canvas>
-          </div>
-          <div class="ocr-preview-wrap">
-            <div class="ocr-preview-label">RECORTE DEL HUD · RIVALES</div>
-            <canvas id="ocr-opponent-preview" width="960" height="135"></canvas>
-          </div>
-          <div class="ocr-preview-wrap">
-            <div class="ocr-preview-label">ZONA DE RESULTADO · VICTORIA / DERROTA</div>
-            <canvas id="result-crop-preview" width="720" height="300"></canvas>
-          </div>
-          <button id="apply-detected" class="button button-secondary" disabled>Usar personajes detectados como mis mains</button>
-          <details class="ocr-details" open>
-            <summary>Tracking por API de GGST · sin captura ni OCR (recomendado)</summary>
-            <div class="ggst-api-block">
-              <p class="section-description">Genera un token con el helper incluido (carpeta tools/ggst-token: doble clic en ggst-token.bat con Steam abierto y GGST instalado; requiere Go) y pégalo aquí. El servidor sondeará tu historial de replays cada 20 segundos y registrará victorias, derrotas, tu personaje y el rival automáticamente. No hay captura de pantalla ni OCR, así que no consume FPS.</p>
-              <label class="field-label" for="ggst-token-input">Token de sesión</label>
-              <input id="ggst-token-input" class="text-input" placeholder="Token que imprime ggst-token.bat" autocomplete="off">
-              <label class="field-label" for="ggst-player-id-input">Player ID</label>
-              <input id="ggst-player-id-input" class="text-input" placeholder="Player ID que imprime ggst-token.bat" autocomplete="off">
-              <button id="ggst-connect" class="button button-secondary">Conectar la API de GGST</button>
-              <div class="toggle-row">
-                <div class="toggle-copy"><strong>Tracking por API de GGST</strong><small>El servidor consulta el historial de replays y registra cada partida nueva entre 0 y 20 segundos después de que termina.</small></div>
-                <label class="switch"><input type="checkbox" id="ggst-api-toggle"><span class="track"></span><span class="thumb"></span></label>
-              </div>
-              <div id="ggst-api-status" class="inline-message" role="status"></div>
-            </div>
-          </details>
-          <details class="ocr-details">
-            <summary>Ver texto reconocido · tu lado</summary>
-            <pre id="ocr-text">Esperando captura…</pre>
-          </details>
-          <details class="ocr-details">
-            <summary>Ver texto reconocido · rivales</summary>
-            <pre id="opponent-text">Esperando captura…</pre>
-          </details>
-          <details class="ocr-details">
-            <summary>Ver texto reconocido · zona de resultado</summary>
-            <pre id="result-text">Esperando captura…</pre>
-          </details>
-          <p class="privacy-note">El vídeo se procesa en este navegador. No se graba ni se envía al servidor del overlay. La primera carga descarga el motor OCR desde una CDN y requiere internet.</p>
         </section>
 
         <section class="panel-section">
           <div class="section-heading">
             <div><div class="eyebrow">TRACKING DE PARTIDAS</div><h2>Actualizar marcador</h2></div>
-            <span class="section-mark">03</span>
+            <span class="section-mark">02</span>
           </div>
-          <p class="section-description">Con la detección activa, cada partida se registra sola al aparecer la pantalla de resultado. También puedes registrar a mano o desde el teléfono.</p>
-          <div class="toggle-row">
-            <div class="toggle-copy"><strong>Registro automático de resultados</strong><small>Dos lecturas seguidas de la pantalla final (VICTORY / DEFEAT / WIN / LOSE según el juego) registran la partida. Incluye un enfriamiento de 10 segundos para evitar duplicados.</small></div>
-            <label class="switch"><input type="checkbox" id="auto-record-toggle" checked><span class="track"></span><span class="thumb"></span></label>
-          </div>
-          <div class="toggle-row">
-            <div class="toggle-copy"><strong>Detectar el juego automáticamente</strong><small>Con la detección activa, el lector reconoce si estás en 2XKO, Guilty Gear Strive o MK11 y cambia el juego activo y el tema de la overlay sin pulsar nada.</small></div>
-            <label class="switch"><input type="checkbox" id="auto-game-toggle"><span class="track"></span><span class="thumb"></span></label>
-          </div>
+          <p class="section-description">Cada partida se registra sola: MK11 por la API del juego (forwarder) y Guilty Gear Strive por la API de replays. También puedes registrar a mano o desde el teléfono.</p>
+          
+
           <div class="session-reset-row">
             <label class="field-label" for="session-reset-mode">Reinicio del marcador de sesión</label>
             <select id="session-reset-mode" class="text-input">
@@ -155,6 +77,22 @@
               <input id="session-idle-minutes" class="text-input" type="number" min="1" max="720" value="30">
             </div>
           </div>
+          <details class="ocr-details" open>
+            <summary>Tracking por API de GGST · automático (recomendado)</summary>
+            <div class="ggst-api-block">
+              <p class="section-description">Genera un token con el helper incluido (carpeta tools/ggst-token: doble clic en ggst-token.bat con Steam abierto y GGST instalado; requiere Go) y pégalo aquí. El servidor sondeará tu historial de replays cada 20 segundos y registrará victorias, derrotas, tu personaje y el rival automáticamente. No consume FPS y no necesita captura de pantalla.</p>
+              <label class="field-label" for="ggst-token-input">Token de sesión</label>
+              <input id="ggst-token-input" class="text-input" placeholder="Token que imprime ggst-token.bat" autocomplete="off">
+              <label class="field-label" for="ggst-player-id-input">Player ID</label>
+              <input id="ggst-player-id-input" class="text-input" placeholder="Player ID que imprime ggst-token.bat" autocomplete="off">
+              <button id="ggst-connect" class="button button-secondary">Conectar la API de GGST</button>
+              <div class="toggle-row">
+                <div class="toggle-copy"><strong>Tracking por API de GGST</strong><small>El servidor consulta el historial de replays y registra cada partida nueva entre 0 y 20 segundos después de que termina.</small></div>
+                <label class="switch"><input type="checkbox" id="ggst-api-toggle"><span class="track"></span><span class="thumb"></span></label>
+              </div>
+              <div id="ggst-api-status" class="inline-message" role="status"></div>
+            </div>
+          </details>
           <div class="result-buttons">
             <button id="add-win" class="button button-win"><span class="result-symbol">+</span><span><strong>VICTORIA</strong><small>Sumar una victoria</small></span></button>
             <button id="add-loss" class="button button-loss"><span class="result-symbol">−</span><span><strong>DERROTA</strong><small>Sumar una derrota</small></span></button>
@@ -167,6 +105,14 @@
             <div><span>RACHA</span><strong id="summary-streak">—</strong></div>
           </div>
           <div class="empty-note" id="today-note">HOY: sin partidas registradas todavía.</div>
+
+        </section>
+
+        <section class="panel-section history-section">
+          <div class="section-heading">
+            <div><div class="eyebrow">RESULTADOS GUARDADOS</div><h2>Historial</h2></div>
+            <span class="section-mark">03</span>
+          </div>
           <div class="history-heading">HISTORIAL DE PARTIDAS</div>
           <div id="history-list" class="history-list"></div>
           <div class="history-heading">RENDIMIENTO POR PERSONAJE</div>
@@ -224,14 +170,12 @@
         </section>
         <section class="notice-panel">
           <div class="notice-icon">✧</div>
-          <div><strong>Tracking v0.9 · Automatización total</strong><p>W/L, historial, detección automática y cambio de juego solo para 2XKO, Guilty Gear Strive y Mortal Kombat 11. Los recortes del OCR se ajustan en las vistas de diagnóstico; si registra algo mal, usa Deshacer última partida.</p></div>
+          </div>
         </section>
       </aside>
     </main>
-    <footer class="dashboard-footer"><span>FIGHTING OVERLAY <b>v0.11</b></span><span>Datos guardados localmente en este equipo.</span></footer>
+    <footer class="dashboard-footer"><span>FIGHTING OVERLAY <b>v0.12.2</b></span><span>Datos guardados localmente en este equipo.</span></footer>
   </div>
-  <video id="capture-video" muted playsinline></video>
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script>
     fetch('/api/network-info').then(r=>r.json()).then(info=>{
       const url=document.getElementById('remote-url');
