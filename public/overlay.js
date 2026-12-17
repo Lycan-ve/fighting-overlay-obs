@@ -10,6 +10,7 @@ const GGST_ICON_KEYS = { 'A.B.A': 'ABA', 'Bedman?': 'Bed', 'Happy Chaos': 'Happy
 const MK11_ASSET_PATH = '/Assest/' + encodeURIComponent('MK 11') + '/';
 let mk11PortraitMap = {};
 let lastRenderedState = null;
+let lastStateJson = '';
 fetch(MK11_ASSET_PATH + 'names.json', { cache: 'no-store' })
   .then(response => response.ok ? response.json() : {})
   .then(map => {
@@ -92,7 +93,42 @@ function render(state) {
     streak.hidden = true;
   }
 
+  // Filas EN PARTIDA / RIVALES: solo se tocan si overlay.html las incluye.
+  const detectedFresh = Array.isArray(profile.detectedCharacters) && profile.detectedCharacters.length > 0
+    && profile.detectedAt && Date.now() - profile.detectedAt < 45000;
+  const detectedRow = el('team-detected-row');
+  if (detectedRow) {
+    detectedRow.hidden = !detectedFresh;
+    if (!detectedFresh) appendChips(el('detected-chips'), [], 'detected-chip', state.selectedGame);
+    else appendChips(el('detected-chips'), profile.detectedCharacters, 'detected-chip', state.selectedGame);
+  }
 
+  const opponentsFresh = Array.isArray(profile.detectedOpponents) && profile.detectedOpponents.length > 0
+    && profile.detectedOpponentsAt && Date.now() - profile.detectedOpponentsAt < 45000;
+  const opponentsRow = el('team-opponents-row');
+  if (opponentsRow) {
+    opponentsRow.hidden = !opponentsFresh;
+    if (!opponentsFresh) appendChips(el('opponents-chips'), [], 'detected-chip', state.selectedGame);
+    else appendChips(el('opponents-chips'), profile.detectedOpponents, 'detected-chip', state.selectedGame);
+  }
+
+  renderToast(state);
+}
+
+function renderToast(state) {
+  const toast = el('result-toast');
+  if (!toast) return;
+  const result = state.lastResult;
+  if (result && result.game === state.selectedGame && Date.now() - result.at < 3500) {
+    if (toast.hidden) {
+      toast.hidden = false;
+      toast.className = 'result-toast ' + result.result;
+      toast.textContent = result.result === 'win' ? '✓ VICTORIA' : '✕ DERROTA';
+    }
+  } else if (!toast.hidden) {
+    toast.hidden = true;
+  }
+}
 
 async function refresh() {
   try {
